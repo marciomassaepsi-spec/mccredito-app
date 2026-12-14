@@ -117,6 +117,25 @@ As parcelas já pagas entram como recebidas na data do vencimento de cada uma, c
 **Receber**. O CPF é opcional na planilha; complete na ficha do cliente antes de gerar um contrato
 novo para ele.
 
+## Painel
+
+O **Painel** é a tela inicial. No topo, **Falta receber da carteira ativa**: valor − pago das parcelas
+em aberto (a vencer ou pagas em parte) dos empréstimos ativos, sem juros de atraso, e quanto disso
+está atrasado (já com os juros de atraso). Embaixo vêm os cartões do mês (recebido × previsto, juros
+recebidos, inadimplência, ticket médio), **Vendido em (mês)**, contratos ativos e os gráficos:
+
+- **Recebimentos por mês**: previsto (dourado) × recebido (verde) dos últimos 6 meses, até o mês atual.
+- **Previsão dos próximos 6 meses**: quanto há para receber em cada mês, do mês atual (destacado) até
+  5 meses à frente, pelo mês de vencimento. Soma valor − pago das parcelas em aberto (a vencer ou
+  pagas em parte) de empréstimos ativos, sem juros de atraso; embaixo de cada mês aparece quantas
+  parcelas vencem nele. No mês atual entra só o que ainda vai vencer (a parcela que vence hoje conta).
+  Parcelas já atrasadas ficam fora dos meses, na linha **Em atraso (fora da previsão)**, porque não dá
+  para saber quando o cliente paga; o que vence depois do sexto mês aparece em **Depois de (mês)**.
+  Meses + depois + em atraso = **Falta receber da carteira ativa** do topo. Parcelas pagas ou
+  canceladas e empréstimos quitados, renegociados ou cancelados não entram. Toque numa coluna para ver
+  o valor e as parcelas do mês; **Ver os números** abre a tabela.
+- **Atrasos por faixa de dias**: o atrasado, com juros de atraso, por faixa de dias.
+
 ## Vendas por mês
 
 No **Painel**, o cartão **Vendido em (mês)** abre a tela **Vendas**: quanto você emprestou em cada mês

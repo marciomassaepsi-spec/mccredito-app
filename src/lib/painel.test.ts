@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calcularIndicadores, jurosDoPagamento, marcasEixo, ultimosMeses } from "./painel";
+import { calcularIndicadores, jurosDoPagamento, marcasEixo, preverRecebimentos, proximosMeses, ultimosMeses } from "./painel";
 
 describe("meses", () => {
   it("últimos 6 meses até o atual, atravessando o ano", () => {
@@ -125,5 +125,72 @@ describe("carteira: só o que falta receber", () => {
     // paga: o banco a tira das "em aberto"; paga a mais por engano não fica negativa
     expect(calcularIndicadores({ ...base, abertas: [abertas[1]] }).carteiraCentavos).toBe(25000);
     expect(calcularIndicadores({ ...base, abertas: [{ ...abertas[0], pago_centavos: 30000 }] }).carteiraCentavos).toBe(0);
+  });
+});
+
+describe("previsão dos próximos meses", () => {
+  it("do mês atual até 5 meses à frente, atravessando o ano", () => {
+    const m = proximosMeses("2026-10-31", 6);
+    expect(m.map((x) => x.chave)).toEqual(["2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"]);
+    expect(m.map((x) => x.rotulo)).toEqual(["out/26", "nov/26", "dez/26", "jan/27", "fev/27", "mar/27"]);
+    expect(m[4]).toMatchObject({ inicio: "2027-02-01", fim: "2027-02-28" });
+  });
+
+  const hoje = "2026-10-05";
+  const abertas = [
+    { vencimento: "2026-10-01", valor_centavos: 10000, pago_centavos: 0 }, // atrasada
+    { vencimento: "2026-08-20", valor_centavos: 10000, pago_centavos: 4000 }, // atrasada, faltam 60,00
+    { vencimento: "2026-10-05", valor_centavos: 20000, pago_centavos: 0 }, // vence hoje: mês atual
+    { vencimento: "2026-10-20", valor_centavos: 15000, pago_centavos: 5000 }, // paga em parte: faltam 100,00
+    { vencimento: "2026-11-05", valor_centavos: 20000, pago_centavos: 0 },
+    { vencimento: "2026-12-31", valor_centavos: 30000, pago_centavos: 0 },
+    { vencimento: "2027-01-02", valor_centavos: 25000, pago_centavos: 0 }, // virada do ano
+    { vencimento: "2027-03-31", valor_centavos: 12345, pago_centavos: 0 }, // último mês da janela
+    { vencimento: "2027-04-01", valor_centavos: 40000, pago_centavos: 0 }, // depois da janela
+    { vencimento: "2026-11-20", valor_centavos: 8000, pago_centavos: 8000 }, // já paga inteira: não conta
+  ];
+  const prev = preverRecebimentos({ hoje, abertas });
+
+  it("parcela paga em parte entra pelo que falta, e a que vence hoje fica no mês atual", () => {
+    expect(prev.meses[0]).toEqual({ chave: "2026-10", rotulo: "out/26", centavos: 20000 + 10000, parcelas: 2 });
+  });
+
+  it("parcela atrasada fica fora dos meses e entra em atraso, sem juros", () => {
+    expect(prev.atrasoCentavos).toBe(10000 + 6000);
+    expect(prev.atrasoParcelas).toBe(2);
+    // nenhuma das atrasadas aparece em outubro
+    expect(prev.meses[0].parcelas).toBe(2);
+  });
+
+  it("virada de ano e mês sem parcelas zerado", () => {
+    expect(prev.meses.map((m) => [m.chave, m.centavos, m.parcelas])).toEqual([
+      ["2026-10", 30000, 2],
+      ["2026-11", 20000, 1],
+      ["2026-12", 30000, 1],
+      ["2027-01", 25000, 1],
+      ["2027-02", 0, 0],
+      ["2027-03", 12345, 1],
+    ]);
+  });
+
+  it("o que vence depois da janela fica à parte", () => {
+    expect(prev.depoisCentavos).toBe(40000);
+    expect(prev.depoisParcelas).toBe(1);
+    expect(prev.janelaCentavos).toBe(30000 + 20000 + 30000 + 25000 + 12345);
+    expect(prev.janelaParcelas).toBe(6);
+  });
+
+  it("previsão + depois + atraso = carteira do Painel", () => {
+    const carteira = calcularIndicadores({ hoje, abertas, previstas: [], pagamentos: [], valoresAtivos: [], jurosDiario: 0.01 }).carteiraCentavos;
+    expect(prev.totalCentavos).toBe(carteira);
+    expect(prev.janelaCentavos + prev.depoisCentavos + prev.atrasoCentavos).toBe(carteira);
+    expect(prev.meses.reduce((s, m) => s + m.centavos, 0)).toBe(prev.janelaCentavos);
+  });
+
+  it("sem parcelas, tudo zerado", () => {
+    const vazio = preverRecebimentos({ hoje, abertas: [] });
+    expect(vazio.meses).toHaveLength(6);
+    expect(vazio.meses.every((m) => m.centavos === 0 && m.parcelas === 0)).toBe(true);
+    expect(vazio.totalCentavos).toBe(0);
   });
 });

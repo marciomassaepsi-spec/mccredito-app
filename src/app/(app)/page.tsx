@@ -2,12 +2,12 @@ import { Calculator, ChevronRight, Download, FileText, Megaphone, UserPlus } fro
 import Link from "next/link";
 
 import { AvisoBanco } from "@/components/app/aviso-banco";
-import { GraficoAtraso, GraficoMensal } from "@/components/app/graficos";
+import { GraficoAtraso, GraficoMensal, GraficoPrevisao } from "@/components/app/graficos";
 import { problemaDasConsultas } from "@/lib/acoes";
 import { jurosAtrasoDiario } from "@/lib/finance";
 import { formatCentavos, formatDataExtenso, formatPercentual, hojeISO } from "@/lib/format";
 import { lerTodas } from "@/lib/paginar";
-import { calcularIndicadores, ultimosMeses } from "@/lib/painel";
+import { calcularIndicadores, preverRecebimentos, ultimosMeses } from "@/lib/painel";
 import { requireUser } from "@/lib/supabase/server";
 import { ehVenda, resumir } from "@/lib/vendas";
 import { carregarVendas } from "@/lib/vendas-dados";
@@ -84,6 +84,8 @@ export default async function InicioPage() {
     valoresAtivos: ativos.data.map((a) => a.valor_centavos),
     jurosDiario: jurosAtrasoDiario(config?.juros_atraso_dia_percentual),
   });
+  // Mesma lista de parcelas em aberto da carteira: a previsão fecha com o topo
+  const previsao = preverRecebimentos({ hoje, abertas: abertas.data, meses: 6 });
   const limite = config?.limite_contratos_ativos ?? 150;
   const mesAtual = meses[meses.length - 1].rotulo;
   const uso = ind.contratosAtivos / limite;
@@ -167,6 +169,14 @@ export default async function InicioPage() {
       </section>
 
       <GraficoMensal meses={ind.serie} />
+      <GraficoPrevisao
+        meses={previsao.meses}
+        depoisCentavos={previsao.depoisCentavos}
+        depoisParcelas={previsao.depoisParcelas}
+        atrasoCentavos={previsao.atrasoCentavos}
+        atrasoParcelas={previsao.atrasoParcelas}
+        totalCentavos={previsao.totalCentavos}
+      />
       <GraficoAtraso faixas={ind.faixas} />
 
       <section className="grid grid-cols-2 gap-3">

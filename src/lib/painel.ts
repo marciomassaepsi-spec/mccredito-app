@@ -35,19 +35,27 @@ const NOMES_MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set"
 /** "2026-10-05" → "2026-10" */
 export const mesDe = (iso: string) => iso.slice(0, 7);
 
-/** Os últimos `n` meses terminando no mês de `hoje`, do mais antigo ao atual. */
-export function ultimosMeses(hoje: string, n: number): Array<{ chave: string; rotulo: string; inicio: string; fim: string }> {
+export type MesJanela = { chave: string; rotulo: string; inicio: string; fim: string };
+
+/** O mês que fica `deslocamento` meses depois (ou antes, se negativo) do mês de `hoje`. */
+function mesDeslocado(hoje: string, deslocamento: number): MesJanela {
   const [a, m] = hoje.split("-").map(Number);
-  const meses = [];
-  for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(a, m - 1 - i, 1));
-    const ano = d.getUTCFullYear();
-    const mes = d.getUTCMonth() + 1;
-    const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
-    const chave = `${ano}-${String(mes).padStart(2, "0")}`;
-    meses.push({ chave, rotulo: `${NOMES_MES[mes - 1]}/${String(ano).slice(2)}`, inicio: `${chave}-01`, fim: `${chave}-${ultimo}` });
-  }
-  return meses;
+  const d = new Date(Date.UTC(a, m - 1 + deslocamento, 1));
+  const ano = d.getUTCFullYear();
+  const mes = d.getUTCMonth() + 1;
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  const chave = `${ano}-${String(mes).padStart(2, "0")}`;
+  return { chave, rotulo: `${NOMES_MES[mes - 1]}/${String(ano).slice(2)}`, inicio: `${chave}-01`, fim: `${chave}-${ultimo}` };
+}
+
+/** Os últimos `n` meses terminando no mês de `hoje`, do mais antigo ao atual. */
+export function ultimosMeses(hoje: string, n: number): MesJanela[] {
+  return Array.from({ length: n }, (_, i) => mesDeslocado(hoje, i - (n - 1)));
+}
+
+/** Os `n` meses começando no mês de `hoje`, do atual ao mais distante. */
+export function proximosMeses(hoje: string, n: number): MesJanela[] {
+  return Array.from({ length: n }, (_, i) => mesDeslocado(hoje, i));
 }
 
 /**
@@ -141,6 +149,73 @@ export function calcularIndicadores(dados: {
     serie,
     faixas,
   };
+}
+
+export type MesPrevisto = { chave: string; rotulo: string; centavos: number; parcelas: number };
+
+export type Previsao = {
+  /** Do mês atual (só o que ainda não venceu) até `n − 1` meses à frente */
+  meses: MesPrevisto[];
+  /** Soma dos meses da janela */
+  janelaCentavos: number;
+  janelaParcelas: number;
+  /** Parcelas que vencem depois do último mês da janela */
+  depoisCentavos: number;
+  depoisParcelas: number;
+  /** Parcelas já vencidas: ficam fora dos meses, sem juros de atraso */
+  atrasoCentavos: number;
+  atrasoParcelas: number;
+  /** janela + depois + atraso = "Falta receber da carteira ativa" */
+  totalCentavos: number;
+};
+
+/**
+ * Quanto há para receber em cada um dos próximos `n` meses, a partir do mês
+ * atual, pelo mês de vencimento: valor − pago de cada parcela em aberto (a
+ * vencer ou paga em parte) de empréstimo ativo, sem juros de atraso.
+ *
+ * Parcela que vence hoje ainda conta no mês atual. Parcela já vencida não entra
+ * em mês nenhum: vai para `atraso`, porque não dá para prever quando o cliente
+ * paga. O que vence depois da janela vai para `depois`. Assim a soma
+ * janela + depois + atraso fecha com a carteira do topo do Painel.
+ *
+ * Quem chama passa só parcelas em aberto de empréstimos ativos (a mesma lista
+ * da carteira); pagas, canceladas, de quitados e de renegociados já ficam de fora.
+ */
+export function preverRecebimentos(dados: { hoje: string; abertas: ParcelaAberta[]; meses?: number }): Previsao {
+  const meses = proximosMeses(dados.hoje, dados.meses ?? 6).map((m) => ({ chave: m.chave, rotulo: m.rotulo, centavos: 0, parcelas: 0 }));
+  const porMes = new Map(meses.map((m) => [m.chave, m]));
+  const previsao: Previsao = {
+    meses,
+    janelaCentavos: 0,
+    janelaParcelas: 0,
+    depoisCentavos: 0,
+    depoisParcelas: 0,
+    atrasoCentavos: 0,
+    atrasoParcelas: 0,
+    totalCentavos: 0,
+  };
+  for (const p of dados.abertas) {
+    const emAberto = Math.max(0, p.valor_centavos - p.pago_centavos);
+    if (emAberto === 0) continue;
+    previsao.totalCentavos += emAberto;
+    if (diasEntre(p.vencimento, dados.hoje) > 0) {
+      previsao.atrasoCentavos += emAberto;
+      previsao.atrasoParcelas += 1;
+      continue;
+    }
+    const mes = porMes.get(mesDe(p.vencimento));
+    if (mes) {
+      mes.centavos += emAberto;
+      mes.parcelas += 1;
+      previsao.janelaCentavos += emAberto;
+      previsao.janelaParcelas += 1;
+    } else {
+      previsao.depoisCentavos += emAberto;
+      previsao.depoisParcelas += 1;
+    }
+  }
+  return previsao;
 }
 
 /** Marcas "redondas" para o eixo: 0, 2.000, 4.000… (em centavos) */

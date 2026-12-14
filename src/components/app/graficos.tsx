@@ -140,6 +140,201 @@ export function GraficoMensal({ meses }: { meses: Mes[] }) {
   );
 }
 
+type MesPrevisto = { chave: string; rotulo: string; centavos: number; parcelas: number };
+
+const COR_A_RECEBER = "var(--gold)";
+
+const qtdParcelas = (n: number) => `${n} ${n === 1 ? "parcela" : "parcelas"}`;
+
+/**
+ * Colunas de uma série só: quanto há para receber em cada um dos próximos
+ * meses, pelo vencimento, sem juros de atraso. O primeiro é o mês atual
+ * (destacado), só com o que ainda vai vencer. Embaixo, o resumo que fecha com
+ * a carteira: meses + depois da janela + em atraso.
+ */
+export function GraficoPrevisao({
+  meses,
+  depoisCentavos,
+  depoisParcelas,
+  atrasoCentavos,
+  atrasoParcelas,
+  totalCentavos,
+}: {
+  meses: MesPrevisto[];
+  depoisCentavos: number;
+  depoisParcelas: number;
+  atrasoCentavos: number;
+  atrasoParcelas: number;
+  totalCentavos: number;
+}) {
+  const [ativo, setAtivo] = useState<number | null>(null);
+  const maximo = Math.max(...meses.map((m) => m.centavos), 0);
+  const marcas = marcasEixo(maximo);
+  const topo = marcas[marcas.length - 1] || 1;
+  const altura = (v: number) => `${(v / topo) * 100}%`;
+  const janela = meses.reduce((s, m) => s + m.centavos, 0);
+  const janelaParcelas = meses.reduce((s, m) => s + m.parcelas, 0);
+  const ultimo = meses[meses.length - 1]?.rotulo ?? "";
+  const m = ativo !== null ? meses[ativo] : null;
+
+  return (
+    <figure className="grid gap-3 rounded-2xl border bg-card p-4">
+      <figcaption className="grid gap-2">
+        <h2 className="text-lg font-extrabold">Previsão dos próximos {meses.length} meses</h2>
+        <p className="text-sm text-muted-foreground">
+          O que falta receber das parcelas em aberto, pelo mês de vencimento, sem juros de atraso. O mês atual conta só o que ainda vai vencer.
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <i className="size-3 rounded-[3px]" style={{ background: COR_A_RECEBER }} aria-hidden /> A receber
+          </span>
+          <span className="flex items-center gap-1.5">
+            <i className="size-3 rounded-[3px] border border-border bg-muted" aria-hidden /> Mês atual
+          </span>
+        </div>
+      </figcaption>
+
+      <div className="relative mt-4 grid grid-cols-[auto_1fr] gap-x-2">
+        <div className="num relative h-44 text-right text-[11px] text-muted-foreground" aria-hidden>
+          {marcas.map((v) => (
+            <span key={v} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ bottom: altura(v) }}>
+              {compacto(v)}
+            </span>
+          ))}
+          <span className="invisible block">{compacto(topo)}</span>
+        </div>
+
+        <div className="relative h-44">
+          {marcas.map((v) => (
+            <div key={v} className="absolute inset-x-0 border-t border-border" style={{ bottom: altura(v) }} aria-hidden />
+          ))}
+          <div className="absolute inset-0 flex items-stretch">
+            {meses.map((mes, i) => (
+              <div
+                key={mes.chave}
+                tabIndex={0}
+                role="img"
+                aria-label={`${mes.rotulo}${i === 0 ? " (mês atual, o que ainda vai vencer)" : ""}: ${formatCentavos(mes.centavos)} a receber em ${qtdParcelas(mes.parcelas)}`}
+                onPointerEnter={() => setAtivo(i)}
+                onPointerLeave={() => setAtivo(null)}
+                onFocus={() => setAtivo(i)}
+                onBlur={() => setAtivo(null)}
+                className={cn(
+                  "relative flex flex-1 items-end justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  i === 0 && "bg-muted/60",
+                  ativo === i && "bg-muted",
+                )}
+              >
+                <span
+                  className="w-full max-w-[26px] rounded-t-[4px]"
+                  style={{ height: altura(mes.centavos), background: COR_A_RECEBER, minHeight: mes.centavos ? 2 : 0 }}
+                />
+              </div>
+            ))}
+          </div>
+
+          {m && ativo !== null && (
+            <div
+              role="status"
+              className="pointer-events-none absolute -top-2 z-10 min-w-36 rounded-xl border bg-popover px-3 py-2 text-sm shadow-md"
+              style={{
+                left: `${((ativo + 0.5) / meses.length) * 100}%`,
+                transform: `translate(${ativo < meses.length / 2 ? "-20%" : "-80%"}, -100%)`,
+              }}
+            >
+              <p className="text-xs font-bold text-muted-foreground">
+                {m.rotulo}
+                {ativo === 0 ? " · mês atual" : ""}
+              </p>
+              <p className="flex items-center gap-2 whitespace-nowrap">
+                <i className="size-2.5 rounded-[2px]" style={{ background: COR_A_RECEBER }} aria-hidden />
+                <b className="num">{formatCentavos(m.centavos)}</b>
+                <span className="text-muted-foreground">a receber</span>
+              </p>
+              <p className="num text-xs whitespace-nowrap text-muted-foreground">
+                {m.parcelas === 0 ? "nenhuma parcela vence" : `${qtdParcelas(m.parcelas)} ${m.parcelas === 1 ? "vence" : "vencem"}`}
+                {ativo === 0 && m.parcelas > 0 ? " até o fim do mês" : ""}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <span aria-hidden />
+        <div className="flex pt-1.5 text-[11px] leading-tight text-muted-foreground" aria-hidden>
+          {meses.map((mes, i) => (
+            <span key={mes.chave} className={cn("flex flex-1 flex-col items-center", i === 0 && "font-bold text-foreground")}>
+              <span>{mes.rotulo}</span>
+              <span className="num text-[10px] font-normal text-muted-foreground">{mes.parcelas} parc.</span>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <dl className="num grid gap-2 border-t pt-3 text-sm">
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-muted-foreground">
+            Nos próximos {meses.length} meses
+            <span className="block text-xs">{qtdParcelas(janelaParcelas)}</span>
+          </dt>
+          <dd className="font-bold whitespace-nowrap">{formatCentavos(janela)}</dd>
+        </div>
+        {depoisCentavos > 0 && (
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-muted-foreground">
+              Depois de {ultimo}
+              <span className="block text-xs">{qtdParcelas(depoisParcelas)}</span>
+            </dt>
+            <dd className="font-bold whitespace-nowrap">{formatCentavos(depoisCentavos)}</dd>
+          </div>
+        )}
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-muted-foreground">
+            Em atraso (fora da previsão)
+            <span className="block text-xs">{qtdParcelas(atrasoParcelas)}, sem juros de atraso</span>
+          </dt>
+          <dd className={cn("font-bold whitespace-nowrap", atrasoCentavos > 0 && "text-late")}>{formatCentavos(atrasoCentavos)}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3 border-t pt-1.5">
+          <dt className="font-bold">Falta receber da carteira ativa</dt>
+          <dd className="font-black whitespace-nowrap">{formatCentavos(totalCentavos)}</dd>
+        </div>
+      </dl>
+
+      <details className="text-sm">
+        <summary className="cursor-pointer font-bold text-primary">Ver os números</summary>
+        <table className="num mt-2 w-full">
+          <thead>
+            <tr className="border-b text-xs text-muted-foreground">
+              <th className="py-1.5 text-left font-bold">Mês</th>
+              <th className="py-1.5 text-right font-bold">Parcelas</th>
+              <th className="py-1.5 text-right font-bold">A receber</th>
+            </tr>
+          </thead>
+          <tbody>
+            {meses.map((mes, i) => (
+              <tr key={mes.chave} className="border-b last:border-b-0">
+                <td className={cn("py-1.5", i === 0 && "font-bold")}>
+                  {mes.rotulo}
+                  {i === 0 && <span className="font-normal text-muted-foreground"> (atual)</span>}
+                </td>
+                <td className="py-1.5 text-right">{mes.parcelas}</td>
+                <td className="py-1.5 text-right font-bold">{formatCentavos(mes.centavos)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2">
+              <td className="py-1.5 font-bold">Total</td>
+              <td className="py-1.5 text-right font-bold">{janelaParcelas}</td>
+              <td className="py-1.5 text-right font-black">{formatCentavos(janela)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </details>
+    </figure>
+  );
+}
+
 type Faixa = { rotulo: string; centavos: number; parcelas: number };
 
 /** Barras horizontais, uma série só: quanto está atrasado em cada faixa de dias. */

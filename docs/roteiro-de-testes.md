@@ -148,6 +148,13 @@ número do passo e o que apareceu na tela.
       período, o gráfico mês a mês (verde = emprestado, dourado = juros) e a lista dos meses. Toque num
       mês: aparecem os contratos daquele mês, com valor, parcelas e juros de cada um.
 
+- [ ] **9.0a** No **Painel**, em **Previsão dos próximos 6 meses**, o primeiro mês é o atual (fundo
+      cinza, nome em negrito) e embaixo de cada mês aparece quantas parcelas vencem. Toque numa coluna:
+      a dica mostra o valor a receber e as parcelas. **Ver os números** abre a tabela com o total.
+      Confira que **Nos próximos 6 meses** + **Depois de (mês)** + **Em atraso (fora da previsão)** dá o
+      **Falta receber da carteira ativa** do topo. Dê baixa numa parcela que vence no mês que vem:
+      aquele mês diminui pelo valor pago. Uma parcela que atrasa sai do mês e vai para **Em atraso**.
+
 - [ ] **9.1** **Configurações → Exportar e backup → Baixar backup**. Abra o arquivo no Excel ou no
       Google Planilhas: tem abas Sobre, Clientes, Empréstimos, Parcelas, Pagamentos e Contatos, com
       datas e valores em reais.
