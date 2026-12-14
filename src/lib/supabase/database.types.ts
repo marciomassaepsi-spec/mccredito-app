@@ -261,6 +261,9 @@ export type Database = {
           id: string;
           liberado_em: string;
           observacoes: string;
+          perdao_centavos: number | null;
+          perdao_motivo: string | null;
+          perdoado_em: string | null;
           periodicidade: Database["public"]["Enums"]["periodicidade"];
           primeiro_vencimento: string;
           qtd_parcelas: number;
@@ -278,6 +281,9 @@ export type Database = {
           id?: string;
           liberado_em: string;
           observacoes?: string;
+          perdao_centavos?: number | null;
+          perdao_motivo?: string | null;
+          perdoado_em?: string | null;
           periodicidade?: Database["public"]["Enums"]["periodicidade"];
           primeiro_vencimento: string;
           qtd_parcelas: number;
@@ -295,6 +301,9 @@ export type Database = {
           id?: string;
           liberado_em?: string;
           observacoes?: string;
+          perdao_centavos?: number | null;
+          perdao_motivo?: string | null;
+          perdoado_em?: string | null;
           periodicidade?: Database["public"]["Enums"]["periodicidade"];
           primeiro_vencimento?: string;
           qtd_parcelas?: number;
@@ -520,6 +529,16 @@ export type Database = {
       pgp_armor_headers: {
         Args: { "": string };
         Returns: Record<string, unknown>[];
+      };
+      quitar_com_perdao: {
+        Args: {
+          p_emprestimo: string;
+          p_forma: Database["public"]["Enums"]["forma_pagamento"];
+          p_motivo: string;
+          p_pago_em: string;
+          p_recebido: number;
+        };
+        Returns: number;
       };
       quitar_emprestimo: {
         Args: {

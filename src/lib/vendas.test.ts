@@ -79,7 +79,13 @@ describe("vendas por mês", () => {
     });
     expect(ehVenda(renegociacao)).toBe(true);
     // Juros do novo contrato: R$ 500; metade deles cabe ao dinheiro novo
-    expect(parteVendida(renegociacao)).toEqual({ emprestadoCentavos: 50000, jurosCentavos: 25000, recebidoCentavos: 0, faltaReceberCentavos: 75000 });
+    expect(parteVendida(renegociacao)).toEqual({
+      emprestadoCentavos: 50000,
+      jurosCentavos: 25000,
+      recebidoCentavos: 0,
+      faltaReceberCentavos: 75000,
+      perdoadoCentavos: 0,
+    });
 
     const novembro = vendasPorMes(
       [renegociacao, emprestimo({ liberado_em: "2026-11-03", valor_centavos: 200000, parcela: 50000, qtd: 6 })],
@@ -187,6 +193,90 @@ describe("vendas por mês", () => {
       pagar(terco, 0, 25000);
       expect(parteVendida(terco).faltaReceberCentavos).toBe(Math.round((125000 * 33333) / 100000));
       expect(resumir([terco]).faltaReceberCentavos).toBe(41666);
+    });
+  });
+
+  describe("quitado com perdão de juros", () => {
+    /**
+     * Como quitar_com_perdao deixa o contrato: R$ 1.000 em 6x de R$ 250 com
+     * `pagas` parcelas pagas; o recebido no perdão abate as parcelas em aberto
+     * em ordem e o resto fica cancelado.
+     */
+    function perdoado(pagas: number, recebidoNoPerdao: number, extra: Partial<EmprestimoVenda> = {}): EmprestimoVenda {
+      const e = emprestimo({ liberado_em: "2026-10-01", valor_centavos: 100000, parcela: 25000, qtd: 6, ...extra });
+      let resta = recebidoNoPerdao;
+      let emAberto = 0;
+      e.parcelas.forEach((p, i) => {
+        if (i < pagas) {
+          p.pago_centavos = p.valor_centavos;
+          p.status = "paga";
+          return;
+        }
+        emAberto += p.valor_centavos;
+        const parte = Math.min(resta, p.valor_centavos);
+        resta -= parte;
+        p.pago_centavos = parte;
+        p.status = parte >= p.valor_centavos ? "paga" : "cancelada";
+      });
+      return { ...e, status: "quitado", perdoado_em: "2026-12-14", perdao_centavos: emAberto - recebidoNoPerdao };
+    }
+
+    it("2 pagas (R$ 500) + R$ 500 no perdão sobre R$ 1.000: juros 0, nada a receber", () => {
+      const e = perdoado(2, 50000);
+      expect(parteVendida(e)).toEqual({
+        emprestadoCentavos: 100000,
+        jurosCentavos: 0,
+        recebidoCentavos: 100000,
+        faltaReceberCentavos: 0,
+        perdoadoCentavos: 50000,
+      });
+      const r = resumir([e]);
+      // O total dos contratos segue a mesma regra: emprestado + juros que entraram de fato
+      expect(r.totalCentavos).toBe(100000);
+      expect(r.faltaReceberCentavos).toBe(0);
+    });
+
+    it("perdão total depois de R$ 500 pagos: juros 0, nunca negativos", () => {
+      const e = perdoado(2, 0);
+      expect(parteVendida(e)).toMatchObject({ jurosCentavos: 0, recebidoCentavos: 50000, faltaReceberCentavos: 0, perdoadoCentavos: 100000 });
+      expect(resumir([e]).totalCentavos).toBe(100000);
+    });
+
+    it("já tinha pago mais que o emprestado: os juros que entraram contam", () => {
+      // 5 de 6 pagas = R$ 1.250 sobre R$ 1.000; perdão de R$ 0 na última
+      const e = perdoado(5, 0);
+      expect(parteVendida(e)).toMatchObject({ jurosCentavos: 25000, recebidoCentavos: 125000, perdoadoCentavos: 25000 });
+    });
+
+    it("no mês, só o perdoado muda: os outros contratos continuam com os juros combinados", () => {
+      const normal = emprestimo({ liberado_em: "2026-10-09", valor_centavos: 100000, parcela: 25000, qtd: 6 });
+      const outubro = vendasPorMes([perdoado(2, 50000), normal], MESES)[2];
+      expect(outubro.contratos).toBe(2);
+      expect(outubro.emprestadoCentavos).toBe(200000);
+      // Antes do perdão seriam R$ 500 + R$ 500 de juros; agora só os R$ 500 do contrato normal
+      expect(outubro.jurosCentavos).toBe(50000);
+      expect(outubro.totalCentavos).toBe(250000);
+      expect(outubro.recebidoCentavos).toBe(100000);
+      expect(outubro.faltaReceberCentavos).toBe(150000);
+      expect(outubro.perdoadoCentavos).toBe(50000);
+    });
+
+    it("renegociação com dinheiro novo perdoada: a mesma proporção", () => {
+      // Novo contrato de R$ 1.000 com R$ 500 de dinheiro novo; 4 pagas (R$ 1.000) + perdão de R$ 0
+      const e = perdoado(4, 0, { renegociado_de: "antigo", dinheiro_novo_centavos: 50000 });
+      expect(parteVendida(e)).toEqual({
+        emprestadoCentavos: 50000,
+        jurosCentavos: 0,
+        recebidoCentavos: 50000,
+        faltaReceberCentavos: 0,
+        perdoadoCentavos: 25000,
+      });
+    });
+
+    it("sem perdão, nada muda", () => {
+      const e = emprestimo({ liberado_em: "2026-10-01", valor_centavos: 100000, parcela: 25000, qtd: 6, perdoado_em: null, perdao_centavos: null });
+      expect(parteVendida(e).jurosCentavos).toBe(50000);
+      expect(parteVendida(e).perdoadoCentavos).toBe(0);
     });
   });
 

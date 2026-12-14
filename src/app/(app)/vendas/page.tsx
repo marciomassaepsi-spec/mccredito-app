@@ -8,7 +8,7 @@ import { formatCentavos, formatData, formatPercentual, hojeISO } from "@/lib/for
 import { ultimosMeses } from "@/lib/painel";
 import { requireUser } from "@/lib/supabase/server";
 import { FALTA_ATUALIZAR_BANCO } from "@/lib/acoes";
-import { ehVenda, parteVendida, resumir, variacao, vendasPorMes } from "@/lib/vendas";
+import { ehVenda, foiPerdoado, parteVendida, resumir, variacao, vendasPorMes } from "@/lib/vendas";
 import { carregarVendas } from "@/lib/vendas-dados";
 import { cn } from "cn";
 
@@ -174,6 +174,7 @@ export default async function VendasPage({ searchParams }: PageProps<"/vendas">)
                 ["Total dos contratos", formatCentavos(mesEscolhido.totalCentavos)],
                 ["Ticket médio", formatCentavos(mesEscolhido.ticketMedioCentavos)],
                 ["Taxa média", `${formatPercentual(mesEscolhido.taxaMedia)} a.m.`],
+                ...(mesEscolhido.perdoadoCentavos > 0 ? ([["Perdoado", formatCentavos(mesEscolhido.perdoadoCentavos)]] as const) : []),
               ] as const
             ).map(([rotulo, valor]) => (
               <div key={rotulo}>
@@ -190,6 +191,7 @@ export default async function VendasPage({ searchParams }: PageProps<"/vendas">)
                 const parte = parteVendida(e);
                 const parcela = e.parcelas[0]?.valor_centavos ?? 0;
                 const renegociacao = e.renegociado_de !== null;
+                const perdoado = foiPerdoado(e);
                 return (
                   <li key={e.id}>
                     <Link
@@ -200,6 +202,7 @@ export default async function VendasPage({ searchParams }: PageProps<"/vendas">)
                         <span className="min-w-0 font-bold break-words">{e.clientes?.nome}</span>
                         <span className="flex shrink-0 flex-wrap justify-end gap-1">
                           {renegociacao && <Selo tom="info">Renegociação</Selo>}
+                          {perdoado && <Selo tom="hoje">Perdão</Selo>}
                           {e.status === "quitado" ? (
                             <Selo tom="ok">Quitado</Selo>
                           ) : e.status === "renegociado" ? (
@@ -227,8 +230,15 @@ export default async function VendasPage({ searchParams }: PageProps<"/vendas">)
                       )}
                       <p className="num text-sm">
                         Juros <b>{formatCentavos(parte.jurosCentavos)}</b>
-                        {renegociacao && " (parte do dinheiro novo)"} · {formatPercentual(e.taxa_percentual / 100)} ao mês
+                        {renegociacao && " (parte do dinheiro novo)"}
+                        {perdoado ? " recebidos de fato" : ` · ${formatPercentual(e.taxa_percentual / 100)} ao mês`}
                       </p>
+                      {perdoado && (
+                        <p className="num text-sm text-muted-foreground">
+                          Quitado com perdão em {formatData(e.perdoado_em ?? "")}: recebido {formatCentavos(parte.recebidoCentavos)},{" "}
+                          <span className="whitespace-nowrap">perdoado {formatCentavos(parte.perdoadoCentavos)}</span>
+                        </p>
+                      )}
                       {e.status === "ativo" && (
                         <p className="num text-sm">
                           Falta receber <b className="text-primary">{formatCentavos(parte.faltaReceberCentavos)}</b>
@@ -291,7 +301,9 @@ export default async function VendasPage({ searchParams }: PageProps<"/vendas">)
         cliente, com a parte dos juros do novo contrato que cabe a ele; o saldo antigo já contou no mês do
         contrato original. Renegociação sem dinheiro novo fica de fora. &ldquo;Falta receber&rdquo; é o que ainda falta pagar
         das parcelas em aberto dos contratos ativos, sem juros de atraso: diminui a cada baixa. Contrato quitado não tem
-        nada a receber, e o que sobrou de um renegociado é cobrado no contrato novo.
+        nada a receber, e o que sobrou de um renegociado é cobrado no contrato novo. Num contrato quitado com perdão de
+        juros, os juros são só os que entraram de fato (recebido menos emprestado, nunca menos que zero), e o que foi
+        perdoado não conta.
       </p>
     </div>
   );

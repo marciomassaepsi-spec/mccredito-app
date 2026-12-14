@@ -1,4 +1,4 @@
-import { CalendarClock, HandCoins, Repeat, Wallet } from "lucide-react";
+import { CalendarClock, ChevronDown, HandCoins, HeartHandshake, Repeat, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -34,6 +34,7 @@ const AVISOS: Record<string, string> = {
   quitado: "Empréstimo quitado.",
   renegociado: "Renegociação feita. Este é o empréstimo novo.",
   vencimento: "Vencimento alterado. Valores e juros continuam os mesmos.",
+  perdao: "Empréstimo quitado com perdão de juros.",
 };
 
 const FORMA = { pix: "PIX", dinheiro: "Dinheiro", transferencia: "Transferência", outro: "Outro" } as const;
@@ -44,7 +45,7 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
   const { ok } = await searchParams;
   const { supabase } = await requireUser();
 
-  const [{ data: e }, { data: config }, { data: perfil }, { data: sucessor }, { data: reneg }] = await Promise.all([
+  const [{ data: e }, { data: config }, { data: perfil }, { data: sucessor }, { data: reneg }, { data: perdao }] = await Promise.all([
     supabase
       .from("emprestimos")
       .select(
@@ -62,12 +63,15 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
     supabase.from("emprestimos").select("id").eq("renegociado_de", id).maybeSingle(),
     // Separado: se o banco ainda não tem a coluna, só esta consulta falha e a página abre
     supabase.from("emprestimos").select("dinheiro_novo_centavos").eq("id", id).maybeSingle(),
+    // Também separado: quitação com perdão de juros (migration 20261215120000)
+    supabase.from("emprestimos").select("perdoado_em, perdao_centavos, perdao_motivo").eq("id", id).maybeSingle(),
   ]);
   if (!e) notFound();
   const { data: anterior } = e.renegociado_de
     ? await supabase.from("emprestimos").select("id, liberado_em").eq("id", e.renegociado_de).maybeSingle()
     : { data: null };
   const dinheiroNovo = reneg?.dinheiro_novo_centavos ?? null;
+  const perdoado = perdao?.perdoado_em ? { em: perdao.perdoado_em, centavos: perdao.perdao_centavos ?? 0, motivo: perdao.perdao_motivo ?? "" } : null;
 
   const hoje = hojeISO();
   const jurosDiario = jurosAtrasoDiario(config?.juros_atraso_dia_percentual);
@@ -98,7 +102,7 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="num text-3xl font-black italic text-brand-deep">{formatCentavos(e.valor_centavos)}</h1>
-          {!ativo && <Selo tom={e.status === "quitado" ? "ok" : "neutro"}>{STATUS[e.status]}</Selo>}
+          {!ativo && <Selo tom={e.status === "quitado" ? "ok" : "neutro"}>{perdoado ? "Quitado com perdão" : STATUS[e.status]}</Selo>}
         </div>
         <p className="text-muted-foreground">
           {e.qtd_parcelas}x · {NOME_SISTEMA[e.sistema]} · {formatPercentual(Number(e.taxa_percentual) / 100)} ao mês ·{" "}
@@ -116,6 +120,14 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
                 <b className="whitespace-nowrap">{formatCentavos(dinheiroNovo)}</b>
               </>
             )}
+          </p>
+        )}
+        {perdoado && (
+          <p className="num rounded-xl bg-accent px-4 py-3 text-sm text-accent-foreground">
+            <b>
+              Quitado com perdão em {formatData(perdoado.em)}: <span className="whitespace-nowrap">{formatCentavos(perdoado.centavos)}</span> perdoados.
+            </b>{" "}
+            Motivo: {perdoado.motivo}
           </p>
         )}
         {sucessor && (
@@ -178,6 +190,25 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
         </section>
       )}
 
+      {/* Rara e sem volta: fica recolhida, longe dos botões do dia a dia */}
+      {ativo && podeReceber && resumo.proxima && (
+        <details className="group rounded-2xl border bg-card">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-bold text-muted-foreground [&::-webkit-details-marker]:hidden">
+            Mais opções
+            <ChevronDown className="size-5 transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="grid gap-2 border-t px-4 py-3">
+            <p className="text-sm text-muted-foreground">
+              Para casos como o falecimento do cliente: receber só o que falta do valor emprestado (ou menos) e fechar o
+              contrato, abrindo mão dos juros. Você revisa tudo antes de confirmar.
+            </p>
+            <Link href={`/emprestimos/${e.id}/perdao`} className={buttonVariants({ variant: "outline", className: "h-12 gap-2 font-bold" })}>
+              <HeartHandshake aria-hidden /> Quitar com perdão de juros
+            </Link>
+          </div>
+        </details>
+      )}
+
       <section className="rounded-2xl border bg-card">
         <h2 className="px-4 pt-4 text-lg font-extrabold">Parcelas</h2>
         <ol className="mt-2 divide-y">
@@ -212,7 +243,11 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
                 </div>
                 <div className="flex flex-col items-end gap-1.5">
                   <Selo tom={TOM[s.situacao]}>
-                    {s.situacao === "atrasada" ? `${s.diasAtraso} ${s.diasAtraso === 1 ? "dia" : "dias"}` : NOME_SITUACAO[s.situacao]}
+                    {s.situacao === "atrasada"
+                      ? `${s.diasAtraso} ${s.diasAtraso === 1 ? "dia" : "dias"}`
+                      : perdoado && s.situacao === "cancelada"
+                        ? "Perdoada"
+                        : NOME_SITUACAO[s.situacao]}
                   </Selo>
                   {aberta && podeReceber && (
                     <Link href={`/emprestimos/${e.id}/receber?parcela=${p.id}`} className="text-sm font-bold text-primary underline-offset-4 hover:underline">
@@ -257,7 +292,7 @@ export default async function EmprestimoPage({ params, searchParams }: PageProps
                       Comprovante
                     </a>
                   )}
-                  {!pg.estornado && podeReceber && <EstornarForm pagamentoId={pg.id} emprestimoId={e.id} />}
+                  {!pg.estornado && podeReceber && !perdoado && <EstornarForm pagamentoId={pg.id} emprestimoId={e.id} />}
                 </div>
               </li>
             ))}

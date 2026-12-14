@@ -151,6 +151,32 @@ número do passo e o que apareceu na tela.
 - [ ] **8b.5** Envie a mesma planilha de novo e importe: aparece "já estavam no app e não foram
       duplicados".
 
+## 8c. Quitar com perdão de juros
+
+- [ ] **8c.1** Crie um empréstimo de teste de `1.000,00` em `6` parcelas de `250,00` e dê baixa nas
+      duas primeiras (R$ 500,00).
+- [ ] **8c.2** No empréstimo, abaixo dos botões, toque em **Mais opções**: aparece a explicação e o
+      botão **Quitar com perdão de juros**. Sem abrir **Mais opções**, o botão não aparece.
+- [ ] **8c.3** A tela mostra **Sugerido para receber agora: R$ 500,00** (emprestado R$ 1.000,00 − já
+      pago R$ 500,00), **Em aberto nas parcelas: R$ 1.000,00** e **Fica perdoado: R$ 500,00**.
+- [ ] **8c.4** Digite `600,00` no valor: aparece "O valor não pode passar do sugerido". Toque em
+      **Perdoar tudo**: o valor vira `0,00` e **Fica perdoado** vira R$ 1.000,00. Toque em **Usar o
+      sugerido**.
+- [ ] **8c.5** Toque em **Revisar quitação com perdão** sem motivo: o campo **Motivo** fica vermelho.
+      Escreva `Falecimento do cliente` e revise: aparece **Você recebe agora: R$ 500,00** e **Fica
+      perdoado: R$ 500,00**. O botão **Confirmar quitação com perdão** só funciona depois de marcar
+      "Confirmo que vou receber…".
+- [ ] **8c.6** Confirme. O empréstimo mostra **Quitado com perdão**, a faixa "Quitado com perdão em
+      … R$ 500,00 perdoados. Motivo: Falecimento do cliente", as parcelas 3ª e 4ª pagas hoje, a 5ª e a
+      6ª **Perdoada**, e os pagamentos sem o botão **Estornar**.
+- [ ] **8c.7** **Vendas**, no mês do empréstimo: o contrato tem as etiquetas **Perdão** e **Quitado**,
+      "Juros R$ 0,00 recebidos de fato" e "recebido R$ 1.000,00, perdoado R$ 500,00"; **Falta
+      receber** não inclui nada dele.
+- [ ] **8c.8** **Painel**: **Recebido** do mês inclui os R$ 500,00, mas **Juros recebidos no mês** não
+      ganha nada com eles. A ficha do cliente mostra as etiquetas **Quitado** e **Perdão**, e a planilha
+      **Empréstimos** da exportação tem **Quitado com perdão em**, **Valor perdoado** e **Motivo do
+      perdão** preenchidos.
+
 ## 9. Painel, backup e histórico
 
 - [ ] **9.0** No **Painel**, toque em **Vendido em (mês)**. A tela **Vendas** mostra o total emprestado no

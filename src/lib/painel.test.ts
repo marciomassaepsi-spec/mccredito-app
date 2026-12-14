@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { calcularIndicadores, jurosDoPagamento, marcasEixo, preverRecebimentos, proximosMeses, ultimosMeses } from "./painel";
+import { jurosPorPagamentoPerdoado } from "./finance";
+import {
+  calcularIndicadores,
+  jurosDoPagamento,
+  marcasEixo,
+  preverRecebimentos,
+  proximosMeses,
+  ultimosMeses,
+  type PagamentoPainel,
+} from "./painel";
 
 describe("meses", () => {
   it("últimos 6 meses até o atual, atravessando o ano", () => {
@@ -192,5 +201,50 @@ describe("previsão dos próximos meses", () => {
     expect(vazio.meses).toHaveLength(6);
     expect(vazio.meses.every((m) => m.centavos === 0 && m.parcelas === 0)).toBe(true);
     expect(vazio.totalCentavos).toBe(0);
+  });
+});
+
+describe("empréstimo quitado com perdão de juros", () => {
+  // R$ 1.000 em 6x de R$ 250 (R$ 83,33 de juros em cada): 2 pagas em out e nov, perdão de R$ 500 em dez
+  const parcela = { valor_centavos: 25000, juros_centavos: 8333 };
+  const pagamentos: Array<PagamentoPainel & { id: string; criado_em: string }> = [
+    { id: "a", criado_em: "2026-10-10T12:00:00Z", pago_em: "2026-10-10", valor_centavos: 25000, multa_centavos: 0, mora_centavos: 0, desconto_centavos: 0, parcelas: parcela },
+    { id: "b", criado_em: "2026-11-10T12:00:00Z", pago_em: "2026-11-10", valor_centavos: 25000, multa_centavos: 0, mora_centavos: 0, desconto_centavos: 0, parcelas: parcela },
+    { id: "c", criado_em: "2026-12-14T12:00:00Z", pago_em: "2026-12-14", valor_centavos: 25000, multa_centavos: 0, mora_centavos: 0, desconto_centavos: 0, parcelas: parcela },
+    { id: "d", criado_em: "2026-12-14T12:00:01Z", pago_em: "2026-12-14", valor_centavos: 25000, multa_centavos: 0, mora_centavos: 0, desconto_centavos: 0, parcelas: parcela },
+  ];
+  const juros = jurosPorPagamentoPerdoado(
+    100000,
+    pagamentos.map((p) => ({ id: p.id, pago_em: p.pago_em, criado_em: p.criado_em, recebidoCentavos: p.valor_centavos })),
+  );
+  const comPerdao = pagamentos.map((p) => ({ ...p, juros_perdao_centavos: juros.get(p.id) }));
+  const base = { abertas: [], previstas: [], valoresAtivos: [], jurosDiario: 0.01 };
+
+  it("sem o perdão, cada pagamento contava a proporção de juros da parcela", () => {
+    expect(calcularIndicadores({ ...base, hoje: "2026-12-14", pagamentos }).jurosMesCentavos).toBe(2 * 8333);
+  });
+
+  it("juros recebidos no mês: nenhum, em nenhum mês (recebeu R$ 1.000 sobre R$ 1.000)", () => {
+    for (const hoje of ["2026-10-20", "2026-11-20", "2026-12-14"]) {
+      expect(calcularIndicadores({ ...base, hoje, pagamentos: comPerdao }).jurosMesCentavos).toBe(0);
+    }
+  });
+
+  it("o gráfico de recebidos continua com o dinheiro que entrou de fato", () => {
+    const ind = calcularIndicadores({ ...base, hoje: "2026-12-14", pagamentos: comPerdao });
+    expect(ind.serie.slice(-3).map((s) => s.recebido)).toEqual([25000, 25000, 50000]);
+    expect(ind.recebidoMesCentavos).toBe(50000);
+  });
+
+  it("carteira e inadimplência não incluem o perdoado (parcelas canceladas não estão em aberto)", () => {
+    const ind = calcularIndicadores({ ...base, hoje: "2026-12-14", pagamentos: comPerdao });
+    expect(ind.carteiraCentavos).toBe(0);
+    expect(ind.inadimplencia).toBe(0);
+  });
+
+  it("juros do perdão substituem a proporção, inclusive quando são positivos", () => {
+    expect(jurosDoPagamento({ ...pagamentos[0], juros_perdao_centavos: 1234 })).toBe(1234);
+    expect(jurosDoPagamento({ ...pagamentos[0], juros_perdao_centavos: 0 })).toBe(0);
+    expect(jurosDoPagamento(pagamentos[0])).toBe(8333);
   });
 });

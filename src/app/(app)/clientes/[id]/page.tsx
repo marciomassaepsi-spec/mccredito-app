@@ -22,10 +22,13 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
   const { id } = await params;
   const { ok } = await searchParams;
   const { supabase } = await requireUser();
-  const [{ data: perfil }, { data: config }] = await Promise.all([
+  const [{ data: perfil }, { data: config }, { data: comPerdao }] = await Promise.all([
     supabase.from("perfis").select("papel").maybeSingle(),
     supabase.from("configuracoes").select("juros_atraso_dia_percentual").maybeSingle(),
+    // Separado: se o banco ainda não tem a migration do perdão, só esta consulta falha
+    supabase.from("emprestimos").select("id").eq("cliente_id", id).not("perdoado_em", "is", null),
   ]);
+  const perdoados = new Set((comPerdao ?? []).map((e) => e.id));
   const { data: c } = await supabase
     .from("clientes")
     .select(
@@ -189,7 +192,10 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
                     {e.status === "ativo" && r.atrasadas > 0 ? (
                       <Selo tom="atraso">{r.atrasadas} {r.atrasadas === 1 ? "parcela atrasada" : "parcelas atrasadas"}</Selo>
                     ) : (
-                      <Selo tom={e.status === "ativo" ? "ok" : "neutro"}>{NOME_STATUS[e.status]}</Selo>
+                      <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                        <Selo tom={e.status === "ativo" ? "ok" : "neutro"}>{NOME_STATUS[e.status]}</Selo>
+                        {perdoados.has(e.id) && <Selo tom="hoje">Perdão</Selo>}
+                      </span>
                     )}
                   </div>
                   <p className="num text-sm text-muted-foreground">

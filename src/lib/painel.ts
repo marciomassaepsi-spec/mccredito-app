@@ -20,6 +20,12 @@ export type PagamentoPainel = {
   desconto_centavos: number;
   /** Para separar a parte de juros do valor pago */
   parcelas: { valor_centavos: number; juros_centavos: number } | null;
+  /**
+   * Empréstimo quitado com perdão de juros: os juros deste pagamento já
+   * calculados (o recebido primeiro devolve o emprestado; lib/finance/perdao.ts).
+   * Quando presente, vale no lugar da proporção da parcela.
+   */
+  juros_perdao_centavos?: number;
 };
 
 export const FAIXAS_ATRASO = [
@@ -61,8 +67,10 @@ export function proximosMeses(hoje: string, n: number): MesJanela[] {
 /**
  * Parte de juros de um pagamento: juros proporcionais da parcela + juros de
  * atraso (gravados em mora; pagamentos antigos podem ter multa) − desconto.
+ * Empréstimo quitado com perdão: só o que passou do valor emprestado.
  */
 export function jurosDoPagamento(p: PagamentoPainel): number {
+  if (p.juros_perdao_centavos !== undefined) return p.juros_perdao_centavos;
   const proporcao = p.parcelas && p.parcelas.valor_centavos > 0 ? p.parcelas.juros_centavos / p.parcelas.valor_centavos : 0;
   return Math.round(p.valor_centavos * proporcao) + p.multa_centavos + p.mora_centavos - p.desconto_centavos;
 }

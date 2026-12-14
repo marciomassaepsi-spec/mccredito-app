@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { bancoDesatualizado } from "./acoes";
 import { lerTodas } from "./paginar";
+import { carregarPerdoes, type Perdao } from "./perdao-dados";
 import type { Database } from "./supabase/database.types";
 import type { EmprestimoVenda } from "./vendas";
 
@@ -25,6 +26,19 @@ const PARCELAS = "parcelas(valor_centavos, juros_centavos, pago_centavos, status
  * (sem renegociações) e avisa.
  */
 export async function carregarVendas(supabase: SupabaseClient<Database>, inicio: string, fim: string): Promise<VendasCarregadas> {
+  // Quitados com perdão de juros: juros só do que entrou de fato (lib/vendas.ts)
+  const [vendas, perdao] = await Promise.all([carregarSemPerdao(supabase, inicio, fim), carregarPerdoes(supabase)]);
+  return {
+    emprestimos: vendas.emprestimos.map((e) => comPerdao(e, perdao.perdoes.get(e.id))),
+    erro: vendas.erro ?? perdao.erro,
+  };
+}
+
+function comPerdao(e: EmprestimoVenda, perdao: Perdao | undefined): EmprestimoVenda {
+  return { ...e, perdoado_em: perdao?.perdoado_em ?? null, perdao_centavos: perdao?.perdao_centavos ?? null };
+}
+
+async function carregarSemPerdao(supabase: SupabaseClient<Database>, inicio: string, fim: string): Promise<VendasCarregadas> {
   const { data, error } = await lerTodas((de, ate) =>
     supabase
       .from("emprestimos")

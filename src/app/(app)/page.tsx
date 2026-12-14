@@ -8,6 +8,7 @@ import { jurosAtrasoDiario } from "@/lib/finance";
 import { formatCentavos, formatDataExtenso, formatPercentual, hojeISO } from "@/lib/format";
 import { lerTodas } from "@/lib/paginar";
 import { calcularIndicadores, preverRecebimentos, ultimosMeses } from "@/lib/painel";
+import { carregarJurosDosPerdoados } from "@/lib/perdao-dados";
 import { requireUser } from "@/lib/supabase/server";
 import { ehVenda, resumir } from "@/lib/vendas";
 import { carregarVendas } from "@/lib/vendas-dados";
@@ -39,7 +40,7 @@ export default async function InicioPage() {
   const mesAtualJanela = meses[meses.length - 1];
   // Lidas de página em página: o Supabase corta cada consulta em 1000 linhas
   // sem avisar, e a carteira saía somando só uma parte das parcelas.
-  const [ativos, abertas, previstas, pagamentos, { data: config, error: erroConfig }, vendasMes] = await Promise.all([
+  const [ativos, abertas, previstas, pagamentos, { data: config, error: erroConfig }, vendasMes, perdoados] = await Promise.all([
     lerTodas((de, ate) => supabase.from("emprestimos").select("valor_centavos").eq("status", "ativo").order("id").range(de, ate)),
     lerTodas((de, ate) =>
       supabase
@@ -63,7 +64,7 @@ export default async function InicioPage() {
     lerTodas((de, ate) =>
       supabase
         .from("pagamentos")
-        .select("pago_em, valor_centavos, multa_centavos, mora_centavos, desconto_centavos, parcelas(valor_centavos, juros_centavos)")
+        .select("id, pago_em, valor_centavos, multa_centavos, mora_centavos, desconto_centavos, parcelas(valor_centavos, juros_centavos)")
         .eq("estornado", false)
         .gte("pago_em", inicio)
         .lte("pago_em", fim)
@@ -72,15 +73,17 @@ export default async function InicioPage() {
     ),
     supabase.from("configuracoes").select("limite_contratos_ativos, juros_atraso_dia_percentual").maybeSingle(),
     carregarVendas(supabase, mesAtualJanela.inicio, mesAtualJanela.fim),
+    // Empréstimos quitados com perdão: juros só do que passou do valor emprestado
+    carregarJurosDosPerdoados(supabase),
   ]);
   const vendas = resumir(vendasMes.emprestimos.filter(ehVenda));
-  const problema = problemaDasConsultas([ativos.error, abertas.error, previstas.error, pagamentos.error, erroConfig, vendasMes.erro]);
+  const problema = problemaDasConsultas([ativos.error, abertas.error, previstas.error, pagamentos.error, erroConfig, vendasMes.erro, perdoados.erro]);
 
   const ind = calcularIndicadores({
     hoje,
     abertas: abertas.data,
     previstas: previstas.data,
-    pagamentos: pagamentos.data,
+    pagamentos: pagamentos.data.map((p) => ({ ...p, juros_perdao_centavos: perdoados.juros.get(p.id) })),
     valoresAtivos: ativos.data.map((a) => a.valor_centavos),
     jurosDiario: jurosAtrasoDiario(config?.juros_atraso_dia_percentual),
   });

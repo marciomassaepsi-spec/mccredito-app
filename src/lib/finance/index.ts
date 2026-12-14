@@ -1,4 +1,5 @@
 export * from "./atraso";
+export * from "./perdao";
 export * from "./quitacao";
 export * from "./sistemas";
 export * from "./taxas";

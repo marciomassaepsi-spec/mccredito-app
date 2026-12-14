@@ -6,6 +6,7 @@ import ExcelJS from "exceljs";
 import { gerarCSV, type Coluna, type QualquerTabela } from "./csv";
 import { formatCPF, formatData, formatTelefone } from "./format";
 import { lerTodas } from "./paginar";
+import { carregarPerdoes } from "./perdao-dados";
 import type { Database } from "./supabase/database.types";
 
 type Tabela<T> = { aba: string; arquivo: string; colunas: Coluna<T>[]; linhas: T[] };
@@ -31,7 +32,7 @@ export async function carregarTabelas(supabase: SupabaseClient<Database>) {
   // De página em página: o Supabase devolve no máximo 1000 linhas por consulta,
   // e um backup cortado sem aviso é pior do que nenhum. O "id" no fim da ordem
   // deixa a ordem estável entre as páginas.
-  const [clientes, emprestimos, parcelas, pagamentos, contatos] = await Promise.all([
+  const [clientes, emprestimos, parcelas, pagamentos, contatos, perdao] = await Promise.all([
     lerTodas((de, ate) =>
       supabase.from("clientes").select("id, nome, cpf, whatsapp, endereco, observacoes, consentimento_lgpd_em, criado_em").order("nome").order("id").range(de, ate),
     ),
@@ -67,9 +68,13 @@ export async function carregarTabelas(supabase: SupabaseClient<Database>) {
         .order("id")
         .range(de, ate),
     ),
+    // Quitações com perdão de juros (vazio se o banco ainda não tem a migration)
+    carregarPerdoes(supabase),
   ]);
   const erro = [clientes, emprestimos, parcelas, pagamentos, contatos].find((r) => r.error)?.error;
   if (erro) throw new Error(erro.message);
+  if (perdao.erro) throw new Error("Não foi possível ler as quitações com perdão.");
+  const perdoes = perdao.perdoes;
 
   const tabelas = {
     clientes: {
@@ -105,6 +110,9 @@ export async function carregarTabelas(supabase: SupabaseClient<Database>) {
         { titulo: "Observações", tipo: "texto", valor: (e) => e.observacoes },
         { titulo: "Código", tipo: "texto", valor: (e) => e.id },
         { titulo: "Renegociação de", tipo: "texto", valor: (e) => e.renegociado_de ?? "" },
+        { titulo: "Quitado com perdão em", tipo: "data", valor: (e) => perdoes.get(e.id)?.perdoado_em ?? null },
+        { titulo: "Valor perdoado", tipo: "dinheiro", valor: (e) => reais(perdoes.get(e.id)?.perdao_centavos) },
+        { titulo: "Motivo do perdão", tipo: "texto", valor: (e) => perdoes.get(e.id)?.perdao_motivo ?? "" },
       ],
     } satisfies Tabela<NonNullable<typeof emprestimos.data>[number]>,
     parcelas: {

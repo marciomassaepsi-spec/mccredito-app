@@ -18,7 +18,8 @@ cobrança e calculadora de juros. Funciona no navegador e pode ser instalado no 
 | 9 | Contratos de antes do app: parcelas já pagas, valor da parcela e importação por planilha | Pronta |
 | 10 | Vendas por mês: quanto foi emprestado e os juros desses contratos, com gráfico e detalhe do mês | Pronta |
 | 11 | Renegociar com dinheiro novo: o que falta + o que você manda vira um contrato novo | Pronta |
-| 12 | Mudar a data de vencimento sem mexer em valores nem juros | **Pronta** |
+| 12 | Mudar a data de vencimento sem mexer em valores nem juros | Pronta |
+| 13 | Quitar com perdão de juros, sem inflar juros e vendas | **Pronta** |
 
 Depois de publicar, siga o [roteiro de testes](docs/roteiro-de-testes.md) (uns 20 minutos).
 
@@ -47,6 +48,7 @@ termos atuais em vercel.com/pricing antes de escolher.
    7. [`20261113120000_renegociacao_dinheiro_novo.sql`](supabase/migrations/20261113120000_renegociacao_dinheiro_novo.sql)
    8. [`20261114120000_alterar_vencimento.sql`](supabase/migrations/20261114120000_alterar_vencimento.sql)
    9. [`20261115120000_juros_atraso_dia.sql`](supabase/migrations/20261115120000_juros_atraso_dia.sql)
+   10. [`20261215120000_quitacao_perdao.sql`](supabase/migrations/20261215120000_quitacao_perdao.sql)
 
    Para cada um: abra aqui no GitHub, copie todo o conteúdo, cole no SQL Editor (em uma aba nova,
    **New query**) e clique em **Run**. Deve aparecer "Success. No rows returned".
@@ -193,6 +195,45 @@ Só a data muda: valor das parcelas, juros, saldo e pagamentos continuam iguais.
 - Atraso, juros de atraso, cobrança e o PDF do contrato passam a usar as datas novas. Cada parcela
   alterada aparece no **Histórico de alterações** ("Mudou o vencimento da parcela 3").
 - A data não pode ser antes da liberação do dinheiro. Parcela paga ou cancelada não muda.
+
+## Quitar com perdão de juros
+
+Para casos raros, como o falecimento do cliente: você recebe só o que falta do **valor emprestado**
+(ou menos) e o contrato fecha, abrindo mão dos juros. No empréstimo ativo, abra **Mais opções** (abaixo
+dos botões) e toque em **Quitar com perdão de juros**.
+
+- **Sugerido para receber agora** = valor emprestado − o que o cliente já pagou das parcelas (juros de
+  atraso já pagos não descontam), no mínimo R$ 0. Exemplo: pegou R$ 1.000 e já pagou R$ 600 → recebe
+  R$ 400. Se já pagou mais que o emprestado, o sugerido é R$ 0.
+- O **valor a receber agora** já vem com o sugerido. Dá para diminuir, até `0,00` (perdão total, botão
+  **Perdoar tudo**), mas não passar do sugerido. **Fica perdoado** = o que está em aberto nas parcelas
+  (com os juros do contrato) − o que você recebe.
+- Data (hoje, ou antes, até a data do empréstimo), forma e **motivo** (obrigatório, ex.: "Falecimento
+  do cliente"). **Revisar quitação com perdão** mostra tudo; marque a confirmação e toque em
+  **Confirmar quitação com perdão**. Não pode ser desfeito.
+- O empréstimo fica **Quitado com perdão**, com a faixa "Quitado com perdão em dd/mm/aaaa: R$ X
+  perdoados. Motivo: …" e a mesma frase nas **Observações**. O valor recebido entra como pagamento
+  das parcelas em aberto, em ordem; as que sobram aparecem como **Perdoada** e não são mais cobradas.
+  Os pagamentos desse empréstimo não podem mais ser estornados.
+
+Os números não inflam: os juros desse empréstimo passam a ser só os que entraram de fato, **recebido
+total − valor emprestado**, no mínimo 0 (pegou R$ 1.000, pagou R$ 500 e entregou mais R$ 500 no perdão:
+juros R$ 0).
+
+- **Painel**: em **Juros recebidos no mês**, o dinheiro de um empréstimo perdoado primeiro devolve o
+  valor emprestado, e só o que passar dele conta como juros (os meses anteriores também são
+  corrigidos). **Recebido** e o gráfico continuam com o dinheiro que entrou. Carteira, atraso e
+  inadimplência não incluem o perdoado.
+- **Vendas**: o contrato continua contando como venda; **Juros dos contratos** e **Total dos
+  contratos** usam os juros que entraram de fato, **Falta receber** é 0, o detalhe do mês mostra a
+  etiqueta **Perdão** e uma linha **Perdoado**.
+- **Exportação e backup**: a aba Empréstimos tem as colunas **Quitado com perdão em**, **Valor
+  perdoado** e **Motivo do perdão**.
+- **Clientes**: na ficha, o empréstimo aparece com as etiquetas **Quitado** e **Perdão**.
+
+No banco: a função `quitar_com_perdao` (migration `20261215120000_quitacao_perdao.sql`) faz tudo numa
+transação, recalcula o sugerido e recusa valor acima dele. O empréstimo fica com status `quitado` e as
+colunas `perdoado_em`, `perdao_centavos` e `perdao_motivo`.
 
 ## Atraso: 1% ao dia sobre a parcela
 
@@ -425,6 +466,9 @@ npm run typecheck && npm run lint
 - Toda Server Action que muda valores chama `atualizarTelas()` (`src/lib/telas.ts`,
   `revalidatePath("/", "layout")`) antes do `redirect`: sem isso, o botão voltar do celular mostrava
   o Painel guardado no cache do navegador, com o valor de antes do pagamento.
+- Quitação com perdão de juros: a conta está em `src/lib/finance/perdao.ts` (sugerido, perdoado e
+  juros por pagamento de um empréstimo perdoado), `src/lib/perdao-dados.ts` lê os perdões para o
+  Painel, Vendas e a exportação (vazio, sem erro, se o banco ainda não tem a migration).
 - `supabase/reparos/` scripts de manutenção para rodar à mão no SQL Editor (não são migrations).
 - `src/lib/painel.ts` indicadores do painel (carteira, atraso com juros por faixa, recebido × previsto por
   mês, juros recebidos). `src/components/app/graficos.tsx` desenha os gráficos em HTML, com legenda,

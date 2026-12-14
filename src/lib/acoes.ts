@@ -63,6 +63,13 @@ export function mensagemDoBanco(erro: { code?: string; message?: string } | null
     return `Os vencimentos ficariam fora de ordem: ${detalhe}. Atualize a tela e confira as datas.`;
   }
   if (msg.startsWith("VENCIMENTO_INVALIDO")) return "As datas não conferem com as parcelas de agora. Atualize a tela e tente de novo.";
+  if (msg.startsWith("DATA_FORA")) return "A data precisa ser entre a data em que o dinheiro foi liberado e hoje.";
+  if (msg.startsWith("PERDAO_ACIMA")) {
+    return "O valor a receber passa do sugerido (valor emprestado menos o que já foi pago). Atualize a tela e confira.";
+  }
+  if (msg.startsWith("EMPRESTIMO_PERDOADO")) {
+    return "Este empréstimo foi quitado com perdão de juros: os pagamentos dele não podem mais ser estornados.";
+  }
   // Função SQL ou coluna que ainda não existe no banco: faltou rodar a migration nova
   if (bancoDesatualizado(erro)) return FALTA_ATUALIZAR_BANCO;
   if (erro.code === "42501") return "Seu usuário não tem permissão para isso.";

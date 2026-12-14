@@ -14,7 +14,11 @@
  *   parcelas em aberto (a vencer ou pagas em parte), sem juros de atraso, e só
  *   dos empréstimos ativos. Quitado não tem nada a receber, e o que sobrou de um
  *   renegociado passou a ser cobrado no contrato novo. Diminui a cada baixa.
+ * - Quitado com perdão de juros: os juros são só os que entraram de fato,
+ *   recebido − emprestado (no mínimo 0), e não os combinados no contrato. Nada
+ *   falta receber, e o que foi perdoado aparece à parte.
  */
+import { jurosContabilizados } from "./finance";
 import { mesDe } from "./painel";
 
 export type EmprestimoVenda = {
@@ -29,6 +33,10 @@ export type EmprestimoVenda = {
   /** Renegociação: dinheiro novo entregue ao cliente; null se não é renegociação */
   dinheiro_novo_centavos: number | null;
   clientes: { nome: string } | null;
+  /** Quitado com perdão de juros: data; null (ou ausente) se não houve perdão */
+  perdoado_em?: string | null;
+  /** Quitado com perdão de juros: quanto ficou perdoado */
+  perdao_centavos?: number | null;
   parcelas: Array<{ valor_centavos: number; juros_centavos: number; pago_centavos: number; status: string }>;
 };
 
@@ -48,6 +56,8 @@ export type ResumoVendas = {
    * empréstimos ativos, sem juros de atraso. Diminui a cada baixa.
    */
   faltaReceberCentavos: number;
+  /** juros e saldo perdoados nas quitações com perdão (não entram em juros nem no total) */
+  perdoadoCentavos: number;
   ticketMedioCentavos: number;
   /** taxa ao mês média, ponderada pelo valor emprestado, em decimal */
   taxaMedia: number;
@@ -55,9 +65,21 @@ export type ResumoVendas = {
 
 export type MesVendas = ResumoVendas & { chave: string; rotulo: string };
 
-type DadosVenda = Pick<EmprestimoVenda, "valor_centavos" | "taxa_percentual" | "status" | "parcelas" | "renegociado_de" | "dinheiro_novo_centavos">;
+type DadosVenda = Pick<
+  EmprestimoVenda,
+  "valor_centavos" | "taxa_percentual" | "status" | "parcelas" | "renegociado_de" | "dinheiro_novo_centavos" | "perdoado_em" | "perdao_centavos"
+>;
 
-type ParteVendida = { emprestadoCentavos: number; jurosCentavos: number; recebidoCentavos: number; faltaReceberCentavos: number };
+type ParteVendida = {
+  emprestadoCentavos: number;
+  jurosCentavos: number;
+  recebidoCentavos: number;
+  faltaReceberCentavos: number;
+  perdoadoCentavos: number;
+};
+
+/** Quitado com perdão de juros? */
+export const foiPerdoado = (e: Pick<EmprestimoVenda, "perdoado_em">) => Boolean(e.perdoado_em);
 
 /** Só o que é venda: sem cancelados, e renegociação só com dinheiro novo. */
 export function ehVenda(e: Pick<EmprestimoVenda, "status" | "renegociado_de" | "dinheiro_novo_centavos">): boolean {
@@ -81,11 +103,13 @@ export function faltaReceberDoContrato(e: Pick<EmprestimoVenda, "status" | "parc
  * proporção.
  */
 export function parteVendida(e: DadosVenda): ParteVendida {
-  const juros = e.parcelas.reduce((s, p) => s + p.juros_centavos, 0);
   const recebido = e.parcelas.reduce((s, p) => s + p.pago_centavos, 0);
+  // Perdoado: só os juros que entraram de fato, nunca os combinados que não vieram
+  const juros = foiPerdoado(e) ? jurosContabilizados(e.valor_centavos, recebido) : e.parcelas.reduce((s, p) => s + p.juros_centavos, 0);
   const falta = faltaReceberDoContrato(e);
+  const perdoado = foiPerdoado(e) ? (e.perdao_centavos ?? 0) : 0;
   if (e.renegociado_de === null) {
-    return { emprestadoCentavos: e.valor_centavos, jurosCentavos: juros, recebidoCentavos: recebido, faltaReceberCentavos: falta };
+    return { emprestadoCentavos: e.valor_centavos, jurosCentavos: juros, recebidoCentavos: recebido, faltaReceberCentavos: falta, perdoadoCentavos: perdoado };
   }
   const novo = Math.max(0, Math.min(e.dinheiro_novo_centavos ?? 0, e.valor_centavos));
   // Multiplica antes de dividir, para o arredondamento sair certo nos centavos
@@ -95,6 +119,7 @@ export function parteVendida(e: DadosVenda): ParteVendida {
     jurosCentavos: proporcional(juros),
     recebidoCentavos: proporcional(recebido),
     faltaReceberCentavos: proporcional(falta),
+    perdoadoCentavos: proporcional(perdoado),
   };
 }
 
@@ -103,6 +128,7 @@ export function resumir(emprestimos: DadosVenda[]): ResumoVendas {
   let juros = 0;
   let recebido = 0;
   let falta = 0;
+  let perdoado = 0;
   let taxaPonderada = 0;
   for (const e of emprestimos) {
     const parte = parteVendida(e);
@@ -110,6 +136,7 @@ export function resumir(emprestimos: DadosVenda[]): ResumoVendas {
     juros += parte.jurosCentavos;
     recebido += parte.recebidoCentavos;
     falta += parte.faltaReceberCentavos;
+    perdoado += parte.perdoadoCentavos;
     taxaPonderada += (e.taxa_percentual / 100) * parte.emprestadoCentavos;
   }
   return {
@@ -119,6 +146,7 @@ export function resumir(emprestimos: DadosVenda[]): ResumoVendas {
     totalCentavos: emprestado + juros,
     recebidoCentavos: recebido,
     faltaReceberCentavos: falta,
+    perdoadoCentavos: perdoado,
     ticketMedioCentavos: emprestimos.length ? Math.round(emprestado / emprestimos.length) : 0,
     taxaMedia: emprestado ? taxaPonderada / emprestado : 0,
   };
