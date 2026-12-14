@@ -228,6 +228,16 @@ Em cada uma:
 - **Chave PIX** copia a sua chave para colar onde quiser.
 - **Contato** registra o que aconteceu (não atendeu, prometeu pagar em tal dia, negociando...). O
   histórico aparece na ficha do cliente.
+- **Recebi** dá baixa na parcela ali mesmo, sem abrir o empréstimo. Numa parcela atrasada aparecem dois
+  botões: **Recebi com juros** (o que falta da parcela + juros de atraso até hoje, o mesmo valor do cartão)
+  e **Recebi sem juros** (só o que falta da parcela; os juros de atraso são dispensados). Numa parcela que
+  vence hoje ou nos próximos dias aparece só **Recebi**. O toque abre uma confirmação com o cliente, a
+  parcela ("3ª de 6"), o valor, a forma de pagamento (PIX já marcado) e a data (hoje). Em **Confirmar
+  pagamento** a parcela fica paga, a Cobrança se atualiza e aparece "Pagamento de R$ … registrado (Maria,
+  3ª parcela)". O servidor refaz a conta a partir da parcela gravada; se o valor mudou enquanto você
+  conferia, ou se a parcela já foi paga por outro caminho, nada é gravado e o app avisa. No pagamento
+  fica a observação "Recebido pela Cobrança" (e quanto de juros foi dispensado). Para receber só uma
+  parte, use **Receber**, embaixo do cartão.
 
 **Visitas do dia** lista os clientes atrasados com endereço e abre a rota no Google Maps.
 

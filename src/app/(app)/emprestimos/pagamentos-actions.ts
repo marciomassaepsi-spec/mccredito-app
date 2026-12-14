@@ -7,10 +7,11 @@ import { z } from "zod";
 import type { EstadoForm } from "@/components/app/form";
 import { errosDoZod, falha, lerFormulario, mensagemDoBanco } from "@/lib/acoes";
 import { BUCKET, guardarArquivo, lerArquivo, validarArquivo, type TipoDocumento } from "@/lib/arquivos";
+import { ordinalParcela, valoresBaixa } from "@/lib/baixa-rapida";
 import { montarVariaveis, preencherModelo } from "@/lib/contrato";
 import { carregarDadosContrato, nomeArquivoContrato } from "@/lib/contrato-dados";
 import { gerarContratoPDF } from "@/lib/contrato-pdf";
-import { hojeISO, parsePercentual, parseReaisParaCentavos } from "@/lib/format";
+import { formatCentavos, hojeISO, parsePercentual, parseReaisParaCentavos } from "@/lib/format";
 import { carregarJurosAtraso } from "@/lib/config-dados";
 import { remarcarVencimentos } from "@/lib/finance";
 import { alocarRecebimento, colunasJurosAtraso, encargosNaData, planoQuitacao } from "@/lib/pagamentos";
@@ -107,6 +108,85 @@ export async function registrarPagamento(_anterior: EstadoForm, formData: FormDa
   }
   atualizarTelas();
   redirect(`/emprestimos/${d.emprestimo_id}?ok=${alocacao.parcial ? "parcial" : "pago"}`);
+}
+
+// ---------------------------------------------------------------------------
+// Baixa rápida pela tela de Cobrança: recebe a parcela inteira, com ou sem os
+// juros de atraso. O valor é todo recalculado aqui a partir da parcela lida do
+// banco, da data e da escolha; o "esperado" que vem do navegador só serve para
+// conferir que o dono confirmou o mesmo valor que o servidor vai gravar.
+// ---------------------------------------------------------------------------
+const baixaSchema = z.object({
+  emprestimo_id: uuid,
+  parcela_id: uuid,
+  pago_em: data,
+  forma,
+  modo: z.enum(["com_juros", "sem_juros", "simples"]),
+  esperado: z.string().regex(/^\d+$/).transform(Number).optional(),
+});
+
+export async function baixaRapida(_anterior: EstadoForm, formData: FormData): Promise<EstadoForm> {
+  const valores = lerFormulario(formData);
+  const dados = baixaSchema.safeParse(valores);
+  if (!dados.success) return falha(valores, "Confira os campos destacados.", errosDoZod(dados.error));
+  const d = dados.data;
+
+  const { supabase } = await requireUser();
+  const { data: parcela } = await supabase
+    .from("parcelas")
+    .select("id, numero, vencimento, valor_centavos, pago_centavos, status, emprestimo_id, emprestimos(clientes(nome))")
+    .eq("id", d.parcela_id)
+    .eq("emprestimo_id", d.emprestimo_id)
+    .maybeSingle();
+  if (!parcela) return falha(valores, "Parcela não encontrada.");
+  if (parcela.status !== "a_vencer" && parcela.status !== "paga_parcial") {
+    // Já paga por outro caminho: a Cobrança na tela está velha
+    atualizarTelas();
+    return falha(valores, mensagemDoBanco({ message: "PARCELA_FECHADA" }));
+  }
+
+  // Sem conseguir ler a taxa de atraso, não grava: o valor cobrado sairia errado
+  const { jurosDiario, erro: erroConfig } = await carregarJurosAtraso(supabase);
+  if (erroConfig) return falha(valores, mensagemDoBanco(erroConfig));
+  const encargos = encargosNaData(parcela, d.pago_em, jurosDiario);
+  const v = valoresBaixa(encargos, d.modo);
+  if (v.valorCentavos <= 0) return falha(valores, mensagemDoBanco({ message: "PARCELA_FECHADA" }));
+  if (d.esperado !== undefined && d.esperado !== v.totalCentavos) {
+    atualizarTelas();
+    return falha(
+      valores,
+      `O valor desta parcela mudou enquanto você conferia: agora são ${formatCentavos(v.totalCentavos)}. Cancele e confira o cartão de novo.`,
+    );
+  }
+
+  const juros = colunasJurosAtraso(v.moraCentavos);
+  const { error } = await supabase.rpc("registrar_pagamento", {
+    p_parcela: parcela.id,
+    p_valor: v.valorCentavos,
+    p_multa: juros.multa,
+    p_mora: juros.mora,
+    p_desconto: 0,
+    p_pago_em: d.pago_em,
+    p_forma: d.forma,
+    p_comprovante: "",
+    p_observacoes:
+      v.dispensadoCentavos > 0
+        ? `Recebido pela Cobrança, juros de atraso de ${formatCentavos(v.dispensadoCentavos)} dispensados`
+        : "Recebido pela Cobrança",
+  });
+  if (error) {
+    if (error.message?.startsWith("PARCELA_FECHADA")) atualizarTelas();
+    return falha(valores, mensagemDoBanco(error));
+  }
+
+  atualizarTelas();
+  const nome = parcela.emprestimos?.clientes?.nome ?? "cliente";
+  return {
+    ok: true,
+    mensagem: `Pagamento de ${formatCentavos(v.totalCentavos)} registrado (${nome}, ${ordinalParcela(parcela.numero)} parcela)`,
+    erros: {},
+    valores: {},
+  };
 }
 
 // ---------------------------------------------------------------------------

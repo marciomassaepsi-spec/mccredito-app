@@ -90,6 +90,15 @@ número do passo e o que apareceu na tela.
       WhatsApp para atraso usa o valor com juros. Em **Receber**, o valor sugerido é o com juros,
       com "Juros de atraso (1% ao dia × 10 dias)". Marque **Dispensar os juros de atraso**: o valor
       volta ao da parcela. Volte o vencimento depois, se quiser.
+- [ ] **7.9** Baixa rápida na Cobrança: com a 2ª parcela atrasada (item 7.8), o cartão mostra
+      **Recebi com juros** (valor com juros, igual ao do cartão) e **Recebi sem juros** (só a parcela).
+      Toque em **Recebi sem juros**: a confirmação mostra o cliente, "2ª de N", o valor da parcela e
+      "juros de R$ … dispensados", com PIX e a data de hoje já marcados. **Cancelar** (ou Esc) fecha sem
+      gravar. Abra de novo, escolha **Dinheiro** e **Confirmar pagamento**: aparece "Pagamento de R$ …
+      registrado (…, 2ª parcela)" e o cartão some da Cobrança. No empréstimo, a parcela está paga e o
+      pagamento não tem juros de atraso. Uma parcela que vence hoje tem um só botão, **Recebi**. Para
+      conferir a trava: abra a confirmação de uma parcela, pague a mesma parcela por **Receber** em
+      outra aba e só então confirme; o app diz "Esta parcela já está paga ou cancelada" e não grava nada.
 
 ## 8. Renegociação
 

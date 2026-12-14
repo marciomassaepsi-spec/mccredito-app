@@ -114,6 +114,7 @@ export default async function CobrancaPage() {
         fim={fim}
         noHorarioInicial={dentroDoHorario(new Date(), inicio, fim)}
         hoje={hoje}
+        jurosDiario={jurosDiario}
       />
     </div>
   );

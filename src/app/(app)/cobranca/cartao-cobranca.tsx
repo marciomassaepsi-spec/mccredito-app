@@ -14,6 +14,7 @@ import { detalheAtraso } from "@/lib/pagamentos";
 import { cn } from "cn";
 
 import { registrarContato } from "./actions";
+import { BotoesBaixa, type PedidoBaixa } from "./baixa-dialogo";
 
 type Props = {
   item: ItemCobranca;
@@ -22,9 +23,11 @@ type Props = {
   noHorario: boolean;
   horario: string;
   hoje: string;
+  /** Abre a confirmação da baixa rápida ("Recebi com juros", "Recebi sem juros", "Recebi") */
+  abrirBaixa: (pedido: Omit<PedidoBaixa, "vez">) => void;
 };
 
-export function CartaoCobranca({ item, mensagem, chavePix, noHorario, horario, hoje }: Props) {
+export function CartaoCobranca({ item, mensagem, chavePix, noHorario, horario, hoje, abrirBaixa }: Props) {
   const [contatoAberto, setContatoAberto] = useState(false);
   const whatsapp = item.cliente.whatsapp ? linkWhatsApp(item.cliente.whatsapp, mensagem) : null;
 
@@ -95,6 +98,8 @@ export function CartaoCobranca({ item, mensagem, chavePix, noHorario, horario, h
           {item.ultimoContato.observacoes && ` · ${item.ultimoContato.observacoes}`}
         </p>
       )}
+
+      <BotoesBaixa item={item} abrir={abrirBaixa} />
 
       <div className="grid grid-cols-3 gap-2">
         {whatsapp && noHorario ? (
